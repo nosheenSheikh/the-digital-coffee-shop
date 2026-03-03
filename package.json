@@ -1,0 +1,38 @@
+{
+  "name": "the-digital-coffee-shop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Full-stack digital coffee shop application with API backend and React frontend",
+  "workspaces": [
+    "apps/api",
+    "apps/web",
+    "packages/types"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@coffee-shop/api & npm run dev --workspace=@coffee-shop/web",
+    "dev:api": "npm run dev --workspace=@coffee-shop/api",
+    "dev:web": "npm run dev --workspace=@coffee-shop/web",
+    "build": "npm run build --workspace=@coffee-shop/types && npm run build --workspace=@coffee-shop/api && npm run build --workspace=@coffee-shop/web",
+    "test": "npm test --workspaces",
+    "lint": "npm run lint --workspaces",
+    "format": "prettier --write \"**/*.{js,jsx,ts,tsx,json,md,yaml,yml}\"",
+    "type-check": "tsc --noEmit --project tsconfig.base.json",
+    "migrate": "npm run migrate --workspace=@coffee-shop/api",
+    "seed": "npm run seed --workspace=@coffee-shop/api"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.0",
+    "@typescript-eslint/eslint-plugin": "^6.21.0",
+    "@typescript-eslint/parser": "^6.21.0",
+    "eslint": "^8.56.0",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-plugin-react": "^7.33.2",
+    "eslint-plugin-react-hooks": "^4.6.0",
+    "prettier": "^3.2.4",
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  }
+}

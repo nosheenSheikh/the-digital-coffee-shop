@@ -1,0 +1,848 @@
+openapi: 3.0.3
+info:
+  title: Digital Coffee Shop API
+  version: 1.0.0
+  description: |
+    API for browsing menu items and placing orders at a digital coffee shop.
+    
+    **Key Features:**
+    - Browse menu items with category filtering
+    - View beverage size variants (small, medium, large, extra large)
+    - Place orders with real-time stock validation
+    - Track order status through fulfillment lifecycle
+    
+    **Business Rules:**
+    - All prices are in INR paise (e.g., 35000 paise = ₹350.00)
+    - Beverage items have size variants with independent pricing and stock
+    - Out-of-stock items are visible but cannot be ordered
+    - Stock quantities are decremented atomically on order placement
+    - Both endpoints are public (no authentication required)
+    - No user accounts; customers are anonymous and provide delivery details per order
+  contact:
+    name: Digital Coffee Shop API Support
+    email: api-support@digitalcoffeeshop.example.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: https://api.digitalcoffeeshop.example.com/v1
+    description: Production server
+  - url: https://staging-api.digitalcoffeeshop.example.com/v1
+    description: Staging server
+  - url: http://localhost:3000/v1
+    description: Local development server
+
+tags:
+  - name: menu
+    description: Operations for browsing the coffee shop menu
+  - name: orders
+    description: Operations for placing and managing orders
+
+paths:
+  /menu:
+    get:
+      tags:
+        - menu
+      summary: Retrieve menu items
+      description: |
+        Get a list of all menu items available at the coffee shop. Items include beverages, food, and pastries.
+        Beverage items include size variants (small, medium, large, extra large) with individual prices and stock.
+        Out-of-stock items (stock = 0) are included in the response but marked as unavailable.
+        
+        **Stock Visibility:**
+        - Items with stock > 0 are available for ordering
+        - Items with stock = 0 are visible but cannot be ordered
+        
+        **Filtering:**
+        - Use the `category` parameter to filter by item type
+        - Invalid category values will return an error with valid options
+      operationId: getMenu
+      parameters:
+        - name: category
+          in: query
+          description: Filter menu items by category. Only system-defined categories are accepted.
+          required: false
+          schema:
+            type: string
+            enum:
+              - beverage
+              - food
+              - pastry
+            example: beverage
+      responses:
+        '200':
+          description: Successfully retrieved menu items
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MenuItem'
+                  totalCount:
+                    type: integer
+                    description: Total number of items returned
+                    example: 15
+              examples:
+                fullMenu:
+                  summary: Full menu with beverages and food
+                  value:
+                    items:
+                      - id: "item-001"
+                        name: "Latte"
+                        description: "Smooth espresso with steamed milk"
+                        category: "beverage"
+                        dietaryInfo:
+                          - "vegetarian"
+                        sizeVariants:
+                          - size: "small"
+                            priceInPaise: 15000
+                            stockQuantity: 50
+                            available: true
+                          - size: "medium"
+                            priceInPaise: 20000
+                            stockQuantity: 45
+                            available: true
+                          - size: "large"
+                            priceInPaise: 25000
+                            stockQuantity: 0
+                            available: false
+                          - size: "extra_large"
+                            priceInPaise: 30000
+                            stockQuantity: 30
+                            available: true
+                      - id: "item-002"
+                        name: "Croissant"
+                        description: "Buttery, flaky French pastry"
+                        category: "food"
+                        priceInPaise: 15000
+                        stockQuantity: 20
+                        available: true
+                        dietaryInfo:
+                          - "vegetarian"
+                    totalCount: 2
+        '400':
+          description: Invalid request (e.g., invalid category filter)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                invalidCategory:
+                  summary: Invalid category filter
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/invalid-category"
+                    title: "Invalid Category Filter"
+                    status: 400
+                    detail: "The category 'dessert' is not valid. Valid categories are: beverage, food, pastry"
+                    instance: "/menu?category=dessert"
+        '500':
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /orders:
+    post:
+      tags:
+        - orders
+      summary: Place a new order
+      description: |
+        Submit a new order for coffee shop items. The order will be validated and processed.
+        
+        **Validation Rules:**
+        - All items must exist in the menu
+        - All items must have sufficient stock
+        - Beverage items must include a valid size selection
+        - Quantities must be positive integers
+                - Customer name, contact information, and delivery address are required
+        - Stock quantities are decremented atomically
+        - Orders start in "pending" status
+        - A unique order ID is generated and returned
+        - Total price is calculated based on items, sizes, and quantities
+        
+        **Important:**
+        - Out-of-stock items (stock = 0) cannot be ordered
+        - Items not in the menu cannot be ordered
+        - Invalid sizes will be rejected with error details
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderRequest'
+            examples:
+              mixedOrder:
+                summary: Order with beverage and food items
+                value:
+                  customerName: "Priya Sharma"
+                  customerEmail: "priya.sharma@example.com"
+                  customerPhone: "+91-9876543210"
+                  deliveryAddress:
+                    street: "123, MG Road"
+                    city: "Bangalore"
+                    state: "Karnataka"
+                    postalCode: "560001"
+                  items:
+                    - itemId: "item-001"
+                      quantity: 2
+                      size: "medium"
+                    - itemId: "item-002"
+                      quantity: 1
+              beverageOnly:
+                summary: Order with multiple beverage sizes
+                value:
+                  customerName: "Rajesh Kumar"
+                  customerPhone: "+91-9123456789"
+                  deliveryAddress:
+                    street: "45, Sector 18"
+                    city: "Noida"
+                    state: "Uttar Pradesh"
+                    postalCode: "201301"
+                  items:
+                    - itemId: "item-001"
+                      quantity: 1
+                      size: "large"
+                    - itemId: "item-003"
+                      quantity: 2
+                      size: "small"
+      responses:
+        '201':
+          description: Order successfully created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+              examples:
+                successfulOrder:
+                  summary: Successfully created order
+                  value:
+                    orderId: "order-20260227-001"
+                    status: "pending"
+                    customerName: "Priya Sharma"
+                    customerEmail: "priya.sharma@example.com"
+                    customerPhone: "+91-9876543210"
+                    deliveryAddress:
+                      street: "123, MG Road"
+                      city: "Bangalore"
+                      state: "Karnataka"
+                      postalCode: "560001"
+                    items:
+                      - itemId: "item-001"
+                        itemName: "Latte"
+                        quantity: 2
+                        size: "medium"
+                        priceInPaise: 20000
+                        lineTotal: 40000
+                      - itemId: "item-002"
+                        itemName: "Croissant"
+                        quantity: 1
+                        priceInPaise: 15000
+                        lineTotal: 15000
+                    totalPriceInPaise: 55000
+                    createdAt: "2026-02-27T10:30:00Z"
+        '400':
+          description: Invalid order request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                missingSize:
+                  summary: Beverage order missing size
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/missing-size"
+                    title: "Size Selection Required"
+                    status: 400
+                    detail: "Item 'item-001' (Latte) is a beverage and requires a size selection (small, medium, large, extra_large)"
+                    instance: "/orders"
+                invalidSize:
+                  summary: Invalid size for beverage
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/invalid-size"
+                    title: "Invalid Size"
+                    status: 400
+                    detail: "Size 'tiny' is not valid for item 'item-001' (Latte). Valid sizes are: small, medium, large, extra_large"
+                    instance: "/orders"
+                invalidQuantity:
+                  summary: Zero or negative quantity
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/invalid-quantity"
+                    title: "Invalid Quantity"
+                    status: 400
+                    detail: "Quantity must be a positive integer. Received: 0"
+                    instance: "/orders"
+                missingCustomerInfo:
+                  summary: Missing required customer information
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/validation-error"
+                    title: "Validation Error"
+                    status: 400
+                    detail: "Customer name is required"
+                    instance: "/orders"
+                    errors:
+                      - field: "customerName"
+                        message: "This field is required"
+        '404':
+          description: One or more items not found in menu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                itemNotFound:
+                  summary: Item not in menu
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/item-not-found"
+                    title: "Item Not Found"
+                    status: 404
+                    detail: "Item 'item-999' does not exist in the menu. Customers can only order items provided by the system."
+                    instance: "/orders"
+                    invalidItems:
+                      - "item-999"
+        '409':
+          description: Conflict (e.g., insufficient stock)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                insufficientStock:
+                  summary: Not enough stock available
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/insufficient-stock"
+                    title: "Insufficient Stock"
+                    status: 409
+                    detail: "Requested quantity exceeds available stock for item 'item-001' size 'large'"
+                    instance: "/orders"
+                    stockInfo:
+                      itemId: "item-001"
+                      itemName: "Latte"
+                      size: "large"
+                      requestedQuantity: 10
+                      availableStock: 3
+                outOfStock:
+                  summary: Item is out of stock
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/out-of-stock"
+                    title: "Item Out of Stock"
+                    status: 409
+                    detail: "Item 'item-001' size 'large' is currently out of stock and cannot be ordered"
+                    instance: "/orders"
+        '500':
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /orders/{id}/status:
+    patch:
+      tags:
+        - orders
+      summary: Update order status
+      description: |
+        Transition an order to a new status in the fulfillment lifecycle.
+        
+        **Valid Status Transitions (State Machine):**
+        - `pending` → `confirmed` (order validated and accepted)
+        - `pending` → `cancelled` (order cancelled by customer or system)
+        - `confirmed` → `preparing` (order being prepared)
+        - `preparing` → `ready` (order ready for pickup/delivery)
+        - `ready` → `completed` (order fulfilled)
+        
+        **Invalid Transitions:**
+        - Cannot go backwards (e.g., `ready` → `pending` is forbidden)
+        - Cannot skip states (e.g., `pending` → `preparing` requires `confirmed` first)
+        - Cannot change status of `completed` or `cancelled` orders
+        
+        **Business Rules:**
+        - Only valid state transitions are allowed per the state machine
+        - Invalid transitions return 400 Bad Request with details
+        - Order must exist (404 if not found)
+      operationId: updateOrderStatus
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Unique order identifier
+          schema:
+            type: string
+          example: "order-20260227-001"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderStatusUpdateRequest'
+            examples:
+              confirmOrder:
+                summary: Confirm a pending order
+                value:
+                  status: "confirmed"
+              cancelOrder:
+                summary: Cancel a pending order
+                value:
+                  status: "cancelled"
+              startPreparing:
+                summary: Start preparing a confirmed order
+                value:
+                  status: "preparing"
+      responses:
+        '200':
+          description: Order status successfully updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+              examples:
+                confirmedOrder:
+                  summary: Order confirmed
+                  value:
+                    orderId: "order-20260227-001"
+                    status: "confirmed"
+                    customerName: "Priya Sharma"
+                    customerEmail: "priya.sharma@example.com"
+                    customerPhone: "+91-9876543210"
+                    deliveryAddress:
+                      street: "123, MG Road"
+                      city: "Bangalore"
+                      state: "Karnataka"
+                      postalCode: "560001"
+                    items:
+                      - itemId: "item-001"
+                        itemName: "Latte"
+                        quantity: 2
+                        size: "medium"
+                        priceInPaise: 20000
+                        lineTotal: 40000
+                    totalPriceInPaise: 40000
+                    createdAt: "2026-02-27T10:30:00Z"
+        '400':
+          description: Invalid status transition
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                invalidTransition:
+                  summary: Invalid status transition
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/invalid-status-transition"
+                    title: "Invalid Status Transition"
+                    status: 400
+                    detail: "Cannot transition from 'ready' to 'pending'. Valid transitions from 'ready' are: completed"
+                    instance: "/orders/order-20260227-001/status"
+                    currentStatus: "ready"
+                    requestedStatus: "pending"
+                    validTransitions:
+                      - "completed"
+                invalidStatus:
+                  summary: Invalid status value
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/validation-error"
+                    title: "Validation Error"
+                    status: 400
+                    detail: "Status 'processing' is not a valid order status. Valid statuses are: pending, confirmed, preparing, ready, completed, cancelled"
+                    instance: "/orders/order-20260227-001/status"
+                completedOrder:
+                  summary: Cannot modify completed order
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/order-finalized"
+                    title: "Order Already Finalized"
+                    status: 400
+                    detail: "Cannot change status of completed or cancelled orders"
+                    instance: "/orders/order-20260227-001/status"
+                    currentStatus: "completed"
+        '404':
+          description: Order not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                orderNotFound:
+                  summary: Order does not exist
+                  value:
+                    type: "https://api.digitalcoffeeshop.example.com/problems/order-not-found"
+                    title: "Order Not Found"
+                    status: 404
+                    detail: "Order 'order-20260227-999' does not exist"
+                    instance: "/orders/order-20260227-999/status"
+        '500':
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+components:
+  schemas:
+    MenuItem:
+      type: object
+      description: A product available for purchase in the coffee shop
+      required:
+        - id
+        - name
+        - description
+        - category
+        - available
+      properties:
+        id:
+          type: string
+          description: Unique identifier for the menu item
+          example: "item-001"
+        name:
+          type: string
+          description: Display name of the item
+          example: "Latte"
+        description:
+          type: string
+          description: Detailed description of the item
+          example: "Smooth espresso with steamed milk"
+        category:
+          type: string
+          description: Category of the item
+          enum:
+            - beverage
+            - food
+            - pastry
+          example: "beverage"
+        priceInPaise:
+          type: integer
+          description: |
+            Price in INR paise (only present for non-beverage items without size variants).
+            For beverages, see sizeVariants for pricing.
+          minimum: 0
+          example: 15000
+        stockQuantity:
+          type: integer
+          description: |
+            Available stock quantity (only present for non-beverage items without size variants).
+            For beverages, see sizeVariants for stock quantities.
+          minimum: 0
+          example: 20
+        available:
+          type: boolean
+          description: |
+            Whether the item is available for ordering. 
+            For non-variant items: true when stockQuantity > 0, false when stockQuantity = 0.
+            For beverage items with variants: true if any size variant has stock > 0.
+          example: true
+        sizeVariants:
+          type: array
+          description: Size options for beverage items (not present for food items)
+          items:
+            $ref: '#/components/schemas/SizeVariant'
+        dietaryInfo:
+          type: array
+          description: Optional dietary information tags
+          items:
+            type: string
+            enum:
+              - vegetarian
+              - vegan
+              - gluten-free
+              - dairy-free
+          example: ["vegetarian"]
+
+    SizeVariant:
+      type: object
+      description: A size option for a beverage item with independent pricing and stock
+      required:
+        - size
+        - priceInPaise
+        - stockQuantity
+        - available
+      properties:
+        size:
+          type: string
+          description: Size identifier
+          enum:
+            - small
+            - medium
+            - large
+            - extra_large
+          example: "medium"
+        priceInPaise:
+          type: integer
+          description: Price for this size in INR paise
+          minimum: 0
+          example: 20000
+        stockQuantity:
+          type: integer
+          description: Available stock for this specific size
+          minimum: 0
+          example: 45
+        available:
+          type: boolean
+          description: Whether this size is available (true when stockQuantity > 0)
+          example: true
+
+    OrderRequest:
+      type: object
+      description: Request payload for creating a new order from an anonymous customer (no user accounts)
+      required:
+        - customerName
+        - deliveryAddress
+        - items
+      properties:
+        customerName:
+          type: string
+          description: Full name of the customer
+          minLength: 1
+          maxLength: 100
+          example: "Priya Sharma"
+        customerEmail:
+          type: string
+          format: email
+          description: Customer's email address (optional)
+          example: "priya.sharma@example.com"
+        customerPhone:
+          type: string
+          description: Customer's Indian mobile number in format +91-XXXXXXXXXX (at least one of email or phone required)
+          pattern: '^\+91-[6-9]\d{9}$'
+          example: "+91-9876543210"
+        deliveryAddress:
+          $ref: '#/components/schemas/Address'
+        items:
+          type: array
+          description: List of items to order
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItemRequest'
+
+    OrderItemRequest:
+      type: object
+      description: A single item in an order request
+      required:
+        - itemId
+        - quantity
+      properties:
+        itemId:
+          type: string
+          description: ID of the menu item to order
+          example: "item-001"
+        quantity:
+          type: integer
+          description: Quantity to order (must be positive)
+          minimum: 1
+          example: 2
+        size:
+          type: string
+          description: |
+            Size selection (required for beverage items, should not be provided for food items).
+            Must be one of the available sizes for the item.
+          enum:
+            - small
+            - medium
+            - large
+            - extra_large
+          example: "medium"
+
+    OrderResponse:
+      type: object
+      description: Response after successfully creating an order
+      required:
+        - orderId
+        - status
+        - customerName
+        - deliveryAddress
+        - items
+        - totalPriceInPaise
+        - createdAt
+      properties:
+        orderId:
+          type: string
+          description: Unique identifier for the order
+          example: "order-20260227-001"
+        status:
+          type: string
+          description: Current status of the order
+          enum:
+            - pending
+            - confirmed
+            - preparing
+            - ready
+            - completed
+            - cancelled
+          example: "pending"
+        customerName:
+          type: string
+          description: Name of the customer who placed the order
+          example: "Priya Sharma"
+        customerEmail:
+          type: string
+          format: email
+          description: Customer's email address (if provided)
+          example: "priya.sharma@example.com"
+        customerPhone:
+          type: string
+          description: Customer's phone number (if provided)
+          example: "+91-9876543210"
+        deliveryAddress:
+          $ref: '#/components/schemas/Address'
+        items:
+          type: array
+          description: List of ordered items with details
+          items:
+            $ref: '#/components/schemas/OrderLineItem'
+        totalPriceInPaise:
+          type: integer
+          description: Total price of the order in INR paise
+          minimum: 0
+          example: 55000
+        createdAt:
+          type: string
+          format: date-time
+          description: Timestamp when the order was created (ISO 8601)
+          example: "2026-02-27T10:30:00Z"
+
+    OrderLineItem:
+      type: object
+      description: A line item in an order response
+      required:
+        - itemId
+        - itemName
+        - quantity
+        - priceInPaise
+        - lineTotal
+      properties:
+        itemId:
+          type: string
+          description: ID of the menu item
+          example: "item-001"
+        itemName:
+          type: string
+          description: Name of the menu item
+          example: "Latte"
+        quantity:
+          type: integer
+          description: Quantity ordered
+          minimum: 1
+          example: 2
+        size:
+          type: string
+          description: Size selected (only present for beverage items)
+          enum:
+            - small
+            - medium
+            - large
+            - extra_large
+          example: "medium"
+        priceInPaise:
+          type: integer
+          description: Unit price at time of order in INR paise (preserves historical pricing)
+          minimum: 0
+          example: 20000
+        lineTotal:
+          type: integer
+          description: Total price for this line (priceInPaise * quantity) in INR paise
+          minimum: 0
+          example: 40000
+
+    Address:
+      type: object
+      description: Indian delivery address
+      required:
+        - street
+        - city
+        - state
+        - postalCode
+      properties:
+        street:
+          type: string
+          description: Street address (house/building number, street name)
+          minLength: 1
+          maxLength: 200
+          example: "123, MG Road"
+        city:
+          type: string
+          description: City name
+          minLength: 1
+          maxLength: 100
+          example: "Bangalore"
+        state:
+          type: string
+          description: Indian state name
+          minLength: 1
+          maxLength: 100
+          example: "Karnataka"
+        postalCode:
+          type: string
+          description: 6-digit Indian PIN code
+          pattern: '^[1-9][0-9]{5}$'
+          example: "560001"
+
+    ProblemDetails:
+      type: object
+      description: |
+        RFC 9457 Problem Details for HTTP APIs.
+        Provides machine-readable error details for API consumers.
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          format: uri
+          description: |
+            A URI reference that identifies the problem type.
+            When dereferenced, it should provide human-readable documentation.
+          example: "https://api.digitalcoffeeshop.example.com/problems/insufficient-stock"
+        title:
+          type: string
+          description: A short, human-readable summary of the problem type
+          example: "Insufficient Stock"
+        status:
+          type: integer
+          description: The HTTP status code
+          minimum: 400
+          maximum: 599
+          example: 409
+        detail:
+          type: string
+          description: A human-readable explanation specific to this occurrence of the problem
+          example: "Requested quantity exceeds available stock for item 'item-001' size 'large'"
+        instance:
+          type: string
+          format: uri
+          description: A URI reference that identifies the specific occurrence of the problem
+          example: "/orders"
+      additionalProperties: true
+      example:
+        type: "https://api.digitalcoffeeshop.example.com/problems/insufficient-stock"
+        title: "Insufficient Stock"
+        status: 409
+        detail: "Requested quantity exceeds available stock for item 'item-001' size 'large'"
+        instance: "/orders"
+        stockInfo:
+          itemId: "item-001"
+          itemName: "Latte"
+          size: "large"
+          requestedQuantity: 10
+          availableStock: 3
+
+    OrderStatusUpdateRequest:
+      type: object
+      description: Request payload for updating order status
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          description: New status to transition the order to
+          enum:
+            - pending
+            - confirmed
+            - preparing
+            - ready
+            - completed
+            - cancelled
+          example: "confirmed"
